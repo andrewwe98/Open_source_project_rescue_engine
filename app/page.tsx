@@ -1,7 +1,7 @@
 "use client";
 
-import { FormEvent, useState } from "react";
-import { AnalysisResult, analyzeGithubRepository, demoAnalysis } from "./data";
+import { FormEvent, useRef, useState } from "react";
+import { AnalysisResult, analyzeGithubRepository } from "./data";
 
 const GithubMark = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.4a9.6 9.6 0 0 0-3.04 18.7c.48.1.66-.2.66-.46v-1.7c-2.7.59-3.27-1.14-3.27-1.14-.44-1.12-1.08-1.42-1.08-1.42-.88-.6.07-.59.07-.59.98.07 1.49 1 1.49 1 .87 1.5 2.29 1.07 2.85.82.09-.63.34-1.07.62-1.32-2.15-.24-4.41-1.08-4.41-4.8 0-1.06.38-1.93 1-2.61-.1-.24-.43-1.24.1-2.58 0 0 .81-.26 2.64 1a9.2 9.2 0 0 1 4.8 0c1.83-1.26 2.64-1 2.64-1 .53 1.34.2 2.34.1 2.58.62.68 1 1.55 1 2.61 0 3.73-2.27 4.55-4.43 4.79.35.3.66.88.66 1.77v2.63c0 .26.17.57.67.46A9.6 9.6 0 0 0 12 2.4Z" /></svg>;
 const Arrow = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" /></svg>;
@@ -42,19 +42,19 @@ function ResultPanel({ data }: { data: AnalysisResult }) {
 
     <div className="signals-grid">
       <Signal tone="sun" label="Latest activity" value={freshness} note={data.lastCommitMessage || "Latest recorded repository push"} />
-      <Signal tone="mint" label="Open conversations" value={`${data.openIssues} issues`} note={data.issueNote} />
-      <Signal tone="lavender" label="Community signal" value={`${data.contributors}+ contributors`} note={`${data.stars.toLocaleString()} stars · ${data.forks.toLocaleString()} forks`} />
+      <Signal tone="mint" label="Open conversations" value={`${data.openItems} open items`} note={data.issueNote} />
+      <Signal tone="lavender" label="Community signal" value={data.contributors === null ? "Unavailable" : `${data.contributors}${data.contributorsTruncated ? "+" : ""} contributors`} note={data.contributors === null ? "GitHub did not return contributor data for this report." : `${data.stars.toLocaleString()} stars · ${data.forks.toLocaleString()} forks`} />
     </div>
 
     <div className="detail-grid">
       <article className="detail-card docs-card">
         <div className="card-icon">Aa</div>
-        <div><p className="eyebrow">Documentation</p><h3>{data.hasReadme ? "README is present" : "README not found"}</h3><p>{data.docsNote}</p></div>
+        <div><p className="eyebrow">Documentation</p><h3>{data.documentation === "present" ? "README is present" : data.documentation === "missing" ? "README not found" : "Status unavailable"}</h3><p>{data.docsNote}</p></div>
       </article>
       <article className="detail-card">
         <p className="eyebrow">Good first step</p>
-        <h3>{data.goodFirstIssues ? `${data.goodFirstIssues} newcomer-friendly issue${data.goodFirstIssues === 1 ? "" : "s"}` : "Browse open issues"}</h3>
-        <p>{data.goodFirstIssues ? "A clear place to start a thoughtful contribution." : "Look for a small, well-scoped problem before jumping in."}</p>
+        <h3>{data.goodFirstIssues === null ? "Status unavailable" : data.goodFirstIssues ? `${data.goodFirstIssues}${data.goodFirstIssuesTruncated ? "+" : ""} newcomer-friendly issue${data.goodFirstIssues === 1 ? "" : "s"}` : "Browse open items"}</h3>
+        <p>{data.goodFirstIssues === null ? "GitHub did not return newcomer issue data for this report." : data.goodFirstIssues ? "A clear place to start a thoughtful contribution." : "Look for a small, well-scoped problem before jumping in."}</p>
       </article>
     </div>
 
@@ -64,20 +64,25 @@ function ResultPanel({ data }: { data: AnalysisResult }) {
 
 export default function Home() {
   const [query, setQuery] = useState("");
-  const [result, setResult] = useState<AnalysisResult | null>(demoAnalysis);
+  const [result, setResult] = useState<AnalysisResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const latestRequest = useRef(0);
 
   async function analyze(event: FormEvent) {
     event.preventDefault();
     const trimmed = query.trim();
     if (!trimmed) return;
+    const requestId = ++latestRequest.current;
     setLoading(true); setError("");
     try {
-      setResult(await analyzeGithubRepository(trimmed));
+      const analysis = await analyzeGithubRepository(trimmed);
+      if (requestId === latestRequest.current) setResult(analysis);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
-    } finally { setLoading(false); }
+      if (requestId === latestRequest.current) setError(err instanceof Error ? err.message : "Something went wrong.");
+    } finally {
+      if (requestId === latestRequest.current) setLoading(false);
+    }
   }
 
   return <main>
@@ -99,7 +104,7 @@ export default function Home() {
           <label htmlFor="repo">GitHub repository</label>
           <div className="field-row"><input id="repo" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="owner/repository or GitHub URL" autoComplete="off" /><button type="submit" disabled={loading}>{loading ? "Reading signals…" : <>Analyze <Arrow /></>}</button></div>
           <p className="field-hint">Try <button type="button" onClick={() => setQuery("vercel/next.js")}>vercel/next.js</button> or any public repository.</p>
-          {error && <p className="error-message">{error}</p>}
+          {error && <p className="error-message" role="alert">{error}</p>}
         </form>
       </div>
     </section>
